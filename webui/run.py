@@ -17,6 +17,11 @@ def check_dependencies():
         import pandas
         import numpy
         import plotly
+        print(f"flask\tversion: {flask.__version__}")
+        print(f"flask_cors\tversion: {flask_cors.__version__}")
+        print(f"pandas\tversion: {pandas.__version__}")
+        print(f"numpy\tversion: {numpy.__version__}")
+        print(f"plotly\tversion: {plotly.__version__}")
         print("✅ All dependencies installed")
         return True
     except ImportError as e:
@@ -66,6 +71,7 @@ def main():
     # Set environment variables
     os.environ['FLASK_APP'] = 'app.py'
     os.environ['FLASK_ENV'] = 'development'
+    os.environ['HF_ENDPOINT'] = 'https://hf-mirror.com'
     
     # Start server
     try:
