@@ -481,17 +481,15 @@
 
                 <hr style="margin: 20px 0; border: 1px solid #e2e8f0;">
 
-                <!-- Data File Selection -->
+                <!-- Stock Symbol Input -->
                 <div class="form-group">
-                    <label for="data-file-select">Select Data File:</label>
-                    <select id="data-file-select">
-                        <option value="">Please load data file list first</option>
-                    </select>
-                    <small class="form-text">Select K-line data file from data directory</small>
+                    <label for="stock-symbol">Stock Symbol:</label>
+                    <input type="text" id="stock-symbol" placeholder="Enter stock symbol (e.g., AAPL, TSLA)">
+                    <small class="form-text">Enter stock symbol to search and load FIU kline data</small>
                 </div>
 
-                <button id="load-data-btn" class="btn btn-secondary">
-                    📁 Load Data
+                <button id="load-fiu-data-btn" class="btn btn-secondary">
+                    📈 Load Stock Data
                 </button>
 
                 <!-- Data Information Display -->
@@ -652,8 +650,8 @@
             // Load available models
             await loadAvailableModels();
             
-            // Load data file list
-            await loadDataFiles();
+            // Initialize stock symbol input
+            console.log('Stock symbol input ready');
             
             // Set up event listeners
             setupEventListeners();
@@ -750,48 +748,25 @@
             }
         }
 
-        // Load data file list
-        async function loadDataFiles() {
-            try {
-                const response = await axios.get('/api/data-files');
-                const dataFiles = response.data;
-                
-                const dataFileSelect = document.getElementById('data-file-select');
-                dataFileSelect.innerHTML = '<option value="">Please select data file</option>';
-                
-                dataFiles.forEach(file => {
-                    const option = document.createElement('option');
-                    option.value = file.path;
-                    option.textContent = `${file.name} (${file.size})`;
-                    dataFileSelect.appendChild(option);
-                });
-                
-                console.log('✅ Data file list loaded successfully:', dataFiles);
-            } catch (error) {
-                console.error('❌ Failed to load data file list:', error);
-                showStatus('error', 'Failed to load data file list');
-            }
-        }
-
-        // Load data file
-        async function loadData() {
-            const filePath = document.getElementById('data-file-select').value;
+        // Load FIU stock data
+        async function loadFiuData() {
+            const symbol = document.getElementById('stock-symbol').value.trim();
             
-            if (!filePath) {
-                showStatus('error', 'Please select a data file to load');
+            if (!symbol) {
+                showStatus('error', 'Please enter stock symbol');
                 return;
             }
             
             try {
                 showLoading(true);
-                document.getElementById('load-data-btn').disabled = true;
+                document.getElementById('load-fiu-data-btn').disabled = true;
                 
-                const response = await axios.post('/api/load-data', {
-                    file_path: filePath
+                const response = await axios.post('/api/load-data-fiu', {
+                    symbol: symbol
                 });
                 
                 if (response.data.success) {
-                    currentDataFile = filePath;
+                    currentDataFile = `FIU:${symbol}`;
                     currentDataInfo = response.data.data_info;
                     showDataInfo(response.data.data_info);
                     showStatus('success', response.data.message);
@@ -801,18 +776,19 @@
                         document.getElementById('predict-btn').disabled = false;
                     }
                     
-                    console.log('✅ Data loaded successfully:', response.data.data_info);
+                    console.log('✅ FIU data loaded successfully:', response.data.data_info);
                 } else {
                     showStatus('error', response.data.error);
                 }
             } catch (error) {
-                console.error('❌ Data loading failed:', error);
-                showStatus('error', `Data loading failed: ${error.response?.data?.error || error.message}`);
+                console.error('❌ FIU data loading failed:', error);
+                showStatus('error', `Failed to load stock data: ${error.response?.data?.error || error.message}`);
             } finally {
                 showLoading(false);
-                document.getElementById('load-data-btn').disabled = false;
+                document.getElementById('load-fiu-data-btn').disabled = false;
             }
         }
+
 
         // Display data information
         function showDataInfo(dataInfo) {
@@ -1028,10 +1004,10 @@
             updateSliderFromInputs();
         }
 
-        // Start prediction
+        // Start prediction using FIU data
         async function startPrediction() {
-            if (!currentDataFile) {
-                showStatus('error', 'Please load data file first');
+            if (!currentDataFile || !currentDataFile.startsWith('FIU:')) {
+                showStatus('error', 'Please load stock data first');
                 return;
             }
             
@@ -1044,22 +1020,9 @@
                 showLoading(true);
                 document.getElementById('predict-btn').disabled = true;
                 
+                const symbol = currentDataFile.replace('FIU:', '');
                 const lookback = parseInt(document.getElementById('lookback').value);
                 const predLen = parseInt(document.getElementById('pred-len').value);
-                
-                // Get selected time range from time window slider
-                const startHandle = document.getElementById('start-handle');
-                const startPercentage = parseFloat(startHandle.style.left) / 100;
-                
-                if (!sliderData) {
-                    showStatus('error', 'Time window slider not initialized');
-                    return;
-                }
-                
-                // Calculate selected time range
-                const totalTime = sliderData.endDate.getTime() - sliderData.startDate.getTime();
-                const startTime = sliderData.startDate.getTime() + (totalTime * startPercentage);
-                const startDate = new Date(startTime);
                 
                 // Get prediction quality parameters
                 const temperature = parseFloat(document.getElementById('temperature').value);
@@ -1067,18 +1030,17 @@
                 const sampleCount = parseInt(document.getElementById('sample-count').value);
                 
                 let predictionParams = {
-                    file_path: currentDataFile,
+                    symbol: symbol,
                     lookback: lookback,
                     pred_len: predLen,
-                    start_date: startDate.toISOString().slice(0, 16), // Format as YYYY-MM-DDTHH:MM
                     temperature: temperature,
                     top_p: topP,
                     sample_count: sampleCount
                 };
                 
-                console.log('🚀 Starting prediction, parameters:', predictionParams);
+                console.log('🚀 Starting FIU prediction, parameters:', predictionParams);
                 
-                const response = await axios.post('/api/predict', predictionParams);
+                const response = await axios.post('/api/predict-fiu', predictionParams);
                 
                 if (response.data.success) {
                     // Display prediction results
@@ -1191,8 +1153,15 @@
             // Load model button
             document.getElementById('load-model-btn').addEventListener('click', loadModel);
             
-            // Load data button
-            document.getElementById('load-data-btn').addEventListener('click', loadData);
+            // Load FIU data button
+            document.getElementById('load-fiu-data-btn').addEventListener('click', loadFiuData);
+            
+            // Enter key for stock symbol input
+            document.getElementById('stock-symbol').addEventListener('keypress', function(e) {
+                if (e.key === 'Enter') {
+                    loadFiuData();
+                }
+            });
             
             // Prediction button
             document.getElementById('predict-btn').addEventListener('click', startPrediction);

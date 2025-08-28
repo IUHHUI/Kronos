@@ -14,6 +14,15 @@ warnings.filterwarnings('ignore')
 # Add project root directory to path
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+# Import FIU trend client
+try:
+    from fiu import FiuKLineClient, fiu_find_stock
+    FIU_AVAILABLE = True
+    print(">>>>>>>> FIU client init successful")
+except ImportError:
+    FIU_AVAILABLE = False
+    print("Warning: FIU client cannot be imported")
+
 try:
     from model import Kronos, KronosTokenizer, KronosPredictor
     MODEL_AVAILABLE = True
@@ -122,6 +131,94 @@ def load_data_file(file_path):
     except Exception as e:
         return None, f"Failed to load file: {str(e)}"
 
+def load_data_fiu_kline(stock_keyword):
+    """Load data from FIU Kline API"""
+    try:
+        if not FIU_AVAILABLE:
+            return None, "FIU client not available"
+
+        if not stock_keyword:
+            return None, "Stock keyword cannot be empty"
+
+        # Create FIU client
+        client = FiuKLineClient()
+
+        # Search for stock information
+        stock = fiu_find_stock(stock_keyword)
+        if not stock:
+            return None, f"Stock '{stock_keyword}' not found"
+
+        # Get market symbol from stock info
+        market_symbol: str = stock.get('marketSymbol')
+        if not market_symbol:
+            return None, "Market symbol not found in stock info"
+
+        # Call appropriate kline API based on market
+        market_symbol_lower = market_symbol.lower()
+        try:
+            if market_symbol_lower.endswith('.hk'):
+                response = client.get_hk_kline(market_symbol, number=500)
+            elif market_symbol_lower.endswith('.sh') or market_symbol_lower.endswith('.sz'):
+                response = client.get_cn_kline(market_symbol, number=500)
+            elif market_symbol_lower.endswith('.jp'):
+                response = client.get_jp_kline(market_symbol, number=500)
+            elif market_symbol_lower.endswith('.us'):
+                if str(stock.get('type', '')) == '12':
+                    response = client.get_otc_kline(market_symbol, number=500)
+                else:
+                    response = client.get_us_kline(market_symbol, number=500)
+            else:
+                return None, f"Unsupported market type for symbol: {market_symbol}"
+        except Exception as api_error:
+            return None, f"API call failed: {str(api_error)}"
+
+        # Check response
+        if not response.get('success'):
+            return None, f"FIU API error: {response.get('msg', 'Unknown error')}"
+
+        # Extract data from response based on market type
+        if market_symbol_lower.endswith('.us') and str(stock.get('type', '')) == '12':
+            # OTC data format
+            data = response.get('data', {}).get('list', [])
+        else:
+            # Standard data format
+            data = response.get('data', {}).get('records', [])
+            
+        if not data:
+            return None, "No data returned from FIU API"
+        
+        # Convert to DataFrame (fiu data -> Kronos data)
+        df_data = []
+        for record in data:
+            df_data.append({
+                'timestamps': record.get('date'),
+                'open': record.get('open'),
+                'high': record.get('high'),
+                'low': record.get('low'),
+                'close': record.get('close'),
+                'volume': record.get('volume', 0),
+                'amount': record.get('amount', 0)
+            })
+        
+        df = pd.DataFrame(df_data)
+        
+        # Process timestamp column
+        df['timestamps'] = pd.to_datetime(df['timestamps'])
+        
+        # Sort by timestamp (ensure ascending order)
+        df = df.sort_values('timestamps').reset_index(drop=True)
+        
+        # Ensure numeric columns are numeric type
+        for col in ['open', 'high', 'low', 'close', 'volume', 'amount']:
+            df[col] = pd.to_numeric(df[col], errors='coerce')
+        
+        # Remove rows containing NaN values
+        df = df.dropna()
+        
+        return df, None
+        
+    except Exception as e:
+        return None, f"Failed to load FIU kline data: {str(e)}"
 def save_prediction_results(file_path, prediction_type, prediction_results, actual_data, input_data, prediction_params):
     """Save prediction results to file"""
     try:
@@ -419,6 +516,7 @@ def predict():
             return jsonify({'error': 'File path cannot be empty'}), 400
         
         # Load data
+        # TODO - load data by fiu
         df, error = load_data_file(file_path)
         if error:
             return jsonify({'error': error}), 400
@@ -623,6 +721,198 @@ def predict():
     except Exception as e:
         return jsonify({'error': f'Prediction failed: {str(e)}'}), 500
 
+@app.route('/api/predict-fiu', methods=['POST'])
+def predict_fiu():
+    """Perform prediction using FIU data"""
+    try:
+        data = request.get_json()
+        symbol = data.get('symbol')
+        lookback = int(data.get('lookback', 400))
+        pred_len = int(data.get('pred_len', 120))
+        
+        # Get prediction quality parameters
+        temperature = float(data.get('temperature', 1.0))
+        top_p = float(data.get('top_p', 0.9))
+        sample_count = int(data.get('sample_count', 1))
+        
+        if not symbol:
+            return jsonify({'error': 'Symbol cannot be empty'}), 400
+        
+        # Load data using FIU
+        df, error = load_data_fiu_kline(symbol)
+        if error:
+            return jsonify({'error': error}), 400
+        
+        if len(df) < lookback:
+            return jsonify({'error': f'Insufficient data length, need at least {lookback} rows'}), 400
+        
+        # Perform prediction
+        if MODEL_AVAILABLE and predictor is not None:
+            try:
+                # Use real Kronos model
+                # Only use necessary columns: OHLCV, excluding amount
+                required_cols = ['open', 'high', 'low', 'close']
+                if 'volume' in df.columns:
+                    required_cols.append('volume')
+                
+                # Use latest data for FIU trend prediction
+                x_df = df.iloc[:lookback][required_cols]
+                x_timestamp = df.iloc[:lookback]['timestamps']
+                
+                # Generate future timestamps for prediction
+                last_timestamp = df['timestamps'].iloc[lookback-1] if len(df) > lookback else df['timestamps'].iloc[-1]
+                time_diff = df['timestamps'].iloc[1] - df['timestamps'].iloc[0] if len(df) > 1 else pd.Timedelta(minutes=1)
+                
+                y_timestamp = pd.date_range(
+                    start=last_timestamp + time_diff,
+                    periods=pred_len,
+                    freq=time_diff
+                )
+                y_timestamp = pd.Series(y_timestamp, name='timestamps')
+                
+                prediction_type = f"Kronos model prediction using FIU trend data ({symbol})"
+                
+                # Ensure timestamps are Series format
+                if isinstance(x_timestamp, pd.DatetimeIndex):
+                    x_timestamp = pd.Series(x_timestamp, name='timestamps')
+                
+                pred_df = predictor.predict(
+                    df=x_df,
+                    x_timestamp=x_timestamp,
+                    y_timestamp=y_timestamp,
+                    pred_len=pred_len,
+                    T=temperature,
+                    top_p=top_p,
+                    sample_count=sample_count
+                )
+                
+            except Exception as e:
+                return jsonify({'error': f'Kronos model prediction failed: {str(e)}'}), 500
+        else:
+            return jsonify({'error': 'Kronos model not loaded, please load model first'}), 400
+        
+        # No actual data comparison for FIU trend (it's real-time data)
+        actual_data = []
+        actual_df = None
+        
+        # Create chart
+        chart_json = create_prediction_chart(df, pred_df, lookback, pred_len, actual_df, 0)
+        
+        # Prepare prediction result data
+        future_timestamps = pd.date_range(
+            start=df['timestamps'].iloc[-1] + time_diff,
+            periods=pred_len,
+            freq=time_diff
+        )
+        
+        prediction_results = []
+        for i, (_, row) in enumerate(pred_df.iterrows()):
+            prediction_results.append({
+                'timestamp': future_timestamps[i].isoformat() if i < len(future_timestamps) else f"T{i}",
+                'open': float(row['open']),
+                'high': float(row['high']),
+                'low': float(row['low']),
+                'close': float(row['close']),
+                'volume': float(row['volume']) if 'volume' in row else 0,
+                'amount': float(row['amount']) if 'amount' in row else 0
+            })
+        
+        # Save prediction results to file
+        try:
+            save_prediction_results(
+                file_path=f"FIU:{symbol}",
+                prediction_type=prediction_type,
+                prediction_results=prediction_results,
+                actual_data=actual_data,
+                input_data=x_df,
+                prediction_params={
+                    'symbol': symbol,
+                    'lookback': lookback,
+                    'pred_len': pred_len,
+                    'temperature': temperature,
+                    'top_p': top_p,
+                    'sample_count': sample_count
+                }
+            )
+        except Exception as e:
+            print(f"Failed to save prediction results: {e}")
+        
+        return jsonify({
+            'success': True,
+            'prediction_type': prediction_type,
+            'chart': chart_json,
+            'prediction_results': prediction_results,
+            'actual_data': actual_data,
+            'has_comparison': False,
+            'message': f'FIU prediction completed for {symbol}, generated {pred_len} prediction points'
+        })
+        
+    except Exception as e:
+        return jsonify({'error': f'FIU prediction failed: {str(e)}'}), 500
+
+@app.route('/api/load-data-fiu', methods=['POST'])
+def load_data_fiu():
+    """Load FIU trend data"""
+    try:
+        data = request.get_json()
+        symbol = data.get('symbol')
+        
+        if not symbol:
+            return jsonify({'error': 'Symbol cannot be empty'}), 400
+        
+        df, error = load_data_fiu_kline(symbol)
+        if error:
+            return jsonify({'error': error}), 400
+        
+        # Detect data time frequency
+        def detect_timeframe(df):
+            if len(df) < 2:
+                return "Unknown"
+            
+            time_diffs = []
+            for i in range(1, min(10, len(df))):  # Check first 10 time differences
+                diff = df['timestamps'].iloc[i] - df['timestamps'].iloc[i-1]
+                time_diffs.append(diff)
+            
+            if not time_diffs:
+                return "Unknown"
+            
+            # Calculate average time difference
+            avg_diff = sum(time_diffs, pd.Timedelta(0)) / len(time_diffs)
+            
+            # Convert to readable format
+            if avg_diff < pd.Timedelta(minutes=1):
+                return f"{avg_diff.total_seconds():.0f} seconds"
+            elif avg_diff < pd.Timedelta(hours=1):
+                return f"{avg_diff.total_seconds() / 60:.0f} minutes"
+            elif avg_diff < pd.Timedelta(days=1):
+                return f"{avg_diff.total_seconds() / 3600:.0f} hours"
+            else:
+                return f"{avg_diff.days} days"
+        
+        # Return data information
+        data_info = {
+            'rows': len(df),
+            'columns': list(df.columns),
+            'start_date': df['timestamps'].min().isoformat() if 'timestamps' in df.columns else 'N/A',
+            'end_date': df['timestamps'].max().isoformat() if 'timestamps' in df.columns else 'N/A',
+            'price_range': {
+                'min': float(df[['open', 'high', 'low', 'close']].min().min()),
+                'max': float(df[['open', 'high', 'low', 'close']].max().max())
+            },
+            'prediction_columns': ['open', 'high', 'low', 'close'] + (['volume'] if 'volume' in df.columns else []),
+            'timeframe': detect_timeframe(df),
+            'symbol': symbol
+        }
+        
+        return jsonify({
+            'success': True,
+            'data_info': data_info,
+            'message': f'Successfully loaded FIU trend data for {symbol}, total {len(df)} points'
+        })
+        
+    except Exception as e:
+        return jsonify({'error': f'Failed to load FIU data: {str(e)}'}), 500
 @app.route('/api/load-model', methods=['POST'])
 def load_model():
     """Load Kronos model"""
