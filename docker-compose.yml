@@ -1,0 +1,21 @@
+services:
+  kronos-fiu:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: production
+    container_name: kronos-fiu-app
+    ports:
+      - "8104:7070"
+    env_file:
+      - .envrc/.env
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:7070/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    volumes:
+      - ./data:/app/data
+      - ./webui/prediction_results:/app/webui/prediction_results

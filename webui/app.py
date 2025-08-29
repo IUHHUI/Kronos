@@ -429,6 +429,11 @@ def index():
     """Home page"""
     return render_template('index.html')
 
+@app.route('/health')
+def health():
+    """Health check endpoint for Docker"""
+    return jsonify({'status': 'healthy', 'timestamp': datetime.datetime.now().isoformat()})
+
 @app.route('/api/data-files')
 def get_data_files():
     """Get available data file list"""

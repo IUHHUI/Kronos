@@ -33,6 +33,22 @@ cd webui
 python app.py
 ```
 
+### Method 4: Start with Docker
+```bash
+# Build and run with docker-compose
+docker-compose up -d
+
+# Or build and run with Docker directly
+docker build -t kronos-app .
+docker run -p 8104:7070 --env-file .envrc/.env kronos-app
+```
+
+### Method 5: Start with Docker (Development Mode)
+```bash
+# Build and run with docker-compose in development mode
+docker-compose -f docker-compose.dev.yml up -d
+```
+
 After successful startup, visit http://localhost:7070
 
 ## 📋 Usage Steps

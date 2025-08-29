@@ -1,0 +1,19 @@
+services:
+  kronos-fiu-dev:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: production
+    container_name: kronos-fiu-dev
+    ports:
+      - "7070:7070"
+    env_file:
+      - .envrc/.env
+    restart: unless-stopped
+    volumes:
+      - .:/app
+      - ./data:/app/data
+      - ./webui/prediction_results:/app/webui/prediction_results
+    environment:
+      - FLASK_ENV=development
+      - FLASK_DEBUG=1
