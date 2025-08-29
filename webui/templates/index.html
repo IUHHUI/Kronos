@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Kronos Financial Prediction Web UI</title>
-    <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <script src="https://s4.zstatic.net/ajax/libs/plotly.js/3.0.3/plotly.min.js"></script>
+    <script src="https://s4.zstatic.net/ajax/libs/axios/1.11.0/axios.min.js"></script>
     <style>
         * {
             margin: 0;
@@ -462,7 +462,7 @@
                 <div class="form-group">
                     <label for="device-select">Select Device:</label>
                     <select id="device-select">
-                        <option value="cpu">CPU</option>
+                        <option value="cpu" selected="true">CPU</option>
                         <option value="cuda">CUDA (NVIDIA GPU)</option>
                         <option value="mps">MPS (Apple Silicon)</option>
                     </select>
@@ -484,7 +484,7 @@
                 <!-- Stock Symbol Input -->
                 <div class="form-group">
                     <label for="stock-symbol">Stock Symbol:</label>
-                    <input type="text" id="stock-symbol" placeholder="Enter stock symbol (e.g., AAPL, TSLA)">
+                    <input type="text" id="stock-symbol" placeholder="e.g., 000001.sz, 00700.hk, AAPL, DIDIY, 7203.jp">
                     <small class="form-text">Enter stock symbol to search and load FIU kline data</small>
                 </div>
 

@@ -39,7 +39,7 @@ EXPOSE 7070
 
 # 健康检查
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
-    CMD curl -f http://localhost:7070/health || exit 1
+    CMD curl -f http://localhost:7070/toolkit/kronos/health || exit 1
 
 # 启动应用
 CMD ["python", "webui/run.py"]
