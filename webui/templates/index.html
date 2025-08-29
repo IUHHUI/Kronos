@@ -665,7 +665,7 @@
         // Load available models
         async function loadAvailableModels() {
             try {
-                const response = await axios.get('/api/available-models');
+                const response = await axios.get('{{ url_for('kronos.get_available_models') }}');
                 if (response.data.model_available) {
                     availableModels = response.data.models;
                     populateModelSelect();
@@ -707,7 +707,7 @@
                 showLoading(true);
                 document.getElementById('load-model-btn').disabled = true;
                 
-                const response = await axios.post('/api/load-model', {
+                const response = await axios.post('{{ url_for('kronos.load_model') }}', {
                     model_key: modelKey,
                     device: device
                 });
@@ -733,7 +733,7 @@
         // Update model status
         async function updateModelStatus() {
             try {
-                const response = await axios.get('/api/model-status');
+                const response = await axios.get('{{ url_for('kronos.get_model_status') }}');
                 const status = response.data;
                 
                 if (status.loaded) {
@@ -761,7 +761,7 @@
                 showLoading(true);
                 document.getElementById('load-fiu-data-btn').disabled = true;
                 
-                const response = await axios.post('/api/load-data-fiu', {
+                const response = await axios.post('{{ url_for('kronos.load_data_fiu') }}', {
                     symbol: symbol
                 });
                 
@@ -1040,7 +1040,7 @@
                 
                 console.log('🚀 Starting FIU prediction, parameters:', predictionParams);
                 
-                const response = await axios.post('/api/predict-fiu', predictionParams);
+                const response = await axios.post('{{ url_for('kronos.predict_fiu') }}', predictionParams);
                 
                 if (response.data.success) {
                     // Display prediction results

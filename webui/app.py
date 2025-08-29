@@ -4,7 +4,7 @@ import numpy as np
 import json
 import plotly.graph_objects as go
 import plotly.utils
-from flask import Flask, render_template, request, jsonify
+from flask import Flask, Blueprint, render_template, request, jsonify
 from flask_cors import CORS
 import sys
 import warnings
@@ -32,6 +32,9 @@ except ImportError:
 
 app = Flask(__name__)
 CORS(app)
+
+# Create Blueprint with url_prefix
+kronos_bp = Blueprint('kronos', __name__, url_prefix='/toolkit/kronos')
 
 # Global variables to store models
 tokenizer = None
@@ -424,23 +427,23 @@ def create_prediction_chart(df, pred_df, lookback, pred_len, actual_df=None, his
     
     return json.dumps(fig, cls=plotly.utils.PlotlyJSONEncoder)
 
-@app.route('/')
+@kronos_bp.route('/')
 def index():
     """Home page"""
     return render_template('index.html')
 
-@app.route('/health')
+@kronos_bp.route('/health')
 def health():
     """Health check endpoint for Docker"""
     return jsonify({'status': 'healthy', 'timestamp': datetime.datetime.now().isoformat()})
 
-@app.route('/api/data-files')
+@kronos_bp.route('/api/data-files')
 def get_data_files():
     """Get available data file list"""
     data_files = load_data_files()
     return jsonify(data_files)
 
-@app.route('/api/load-data', methods=['POST'])
+@kronos_bp.route('/api/load-data', methods=['POST'])
 def load_data():
     """Load data file"""
     try:
@@ -503,7 +506,7 @@ def load_data():
     except Exception as e:
         return jsonify({'error': f'Failed to load data: {str(e)}'}), 500
 
-@app.route('/api/predict', methods=['POST'])
+@kronos_bp.route('/api/predict', methods=['POST'])
 def predict():
     """Perform prediction"""
     try:
@@ -726,7 +729,7 @@ def predict():
     except Exception as e:
         return jsonify({'error': f'Prediction failed: {str(e)}'}), 500
 
-@app.route('/api/predict-fiu', methods=['POST'])
+@kronos_bp.route('/api/predict-fiu', methods=['POST'])
 def predict_fiu():
     """Perform prediction using FIU data"""
     try:
@@ -855,7 +858,7 @@ def predict_fiu():
     except Exception as e:
         return jsonify({'error': f'FIU prediction failed: {str(e)}'}), 500
 
-@app.route('/api/load-data-fiu', methods=['POST'])
+@kronos_bp.route('/api/load-data-fiu', methods=['POST'])
 def load_data_fiu():
     """Load FIU trend data"""
     try:
@@ -918,7 +921,7 @@ def load_data_fiu():
         
     except Exception as e:
         return jsonify({'error': f'Failed to load FIU data: {str(e)}'}), 500
-@app.route('/api/load-model', methods=['POST'])
+@kronos_bp.route('/api/load-model', methods=['POST'])
 def load_model():
     """Load Kronos model"""
     global tokenizer, model, predictor
@@ -957,7 +960,7 @@ def load_model():
     except Exception as e:
         return jsonify({'error': f'Model loading failed: {str(e)}'}), 500
 
-@app.route('/api/available-models')
+@kronos_bp.route('/api/available-models')
 def get_available_models():
     """Get available model list"""
     return jsonify({
@@ -965,7 +968,7 @@ def get_available_models():
         'model_available': MODEL_AVAILABLE
     })
 
-@app.route('/api/model-status')
+@kronos_bp.route('/api/model-status')
 def get_model_status():
     """Get model status"""
     if MODEL_AVAILABLE:
@@ -992,11 +995,14 @@ def get_model_status():
             'message': 'Kronos model library not available, please install related dependencies'
         })
 
+# Register Blueprint
+app.register_blueprint(kronos_bp)
+
 if __name__ == '__main__':
     print("Starting Kronos Web UI...")
     print(f"Model availability: {MODEL_AVAILABLE}")
     if MODEL_AVAILABLE:
-        print("Tip: You can load Kronos model through /api/load-model endpoint")
+        print("Tip: You can load Kronos model through /toolkit/kronos/api/load-model endpoint")
     else:
         print("Tip: Will use simulated data for demonstration")
     
